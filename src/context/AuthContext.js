@@ -1,4 +1,5 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
+import { API_URL, parseResponse } from '../config';
 
 const AuthContext = createContext(null);
 
@@ -24,13 +25,13 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     const login = async (username, password) => {
-        const res = await fetch('/api/auth/login', {
+        const res = await fetch(`${API_URL}/api/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, password })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Login failed');
+        const data = await parseResponse(res);
+        if (!res.ok) throw new Error(data.error || `Login failed (${res.status})`);
         setToken(data.token);
         setUser(data.user);
         localStorage.setItem('ronygram_token', data.token);
@@ -39,13 +40,13 @@ export const AuthProvider = ({ children }) => {
     };
 
     const register = async (username, email, password) => {
-        const res = await fetch('/api/auth/register', {
+        const res = await fetch(`${API_URL}/api/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, email, password })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Registration failed');
+        const data = await parseResponse(res);
+        if (!res.ok) throw new Error(data.error || `Registration failed (${res.status})`);
         setToken(data.token);
         setUser(data.user);
         localStorage.setItem('ronygram_token', data.token);
