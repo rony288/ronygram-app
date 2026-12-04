@@ -30,7 +30,8 @@ const nextId = () => `${Date.now()}-${++_idCounter}`;
 
 // --- In-Memory Stores ---
 const users = new Map(); // id -> user object
-const messages = []; // { id, senderId, receiverId, content, timestamp }
+const messages = []; // { id, senderId, receiverId, content, image, timestamp }
+const posts = []; // { id, userId, image, caption, likes: [userId], comments: [], timestamp }
 
 // --- Uploads Directory ---
 const uploadsDir = path.join(__dirname, 'uploads');
@@ -58,7 +59,7 @@ const apiLimiter = rateLimit({
     message: { error: 'Too many requests, please try again later.' }
 });
 
-// --- Multer Config (avatar uploads, max 5 MB) ---
+// --- Multer Config (image uploads, max 5 MB) ---
 const storage = multer.diskStorage({
     destination: uploadsDir,
     filename: (req, file, cb) => {
@@ -88,6 +89,42 @@ const publicUser = (u) => ({
     bio: u.bio || '',
     avatar: u.avatar || null
 });
+
+// Version of a user that is safe to show to other people (no email)
+const otherUser = (u) => ({
+    id: u.id,
+    username: u.username,
+    bio: u.bio || '',
+    avatar: u.avatar || null
+});
+
+// Turn a stored post into what the frontend receives.
+// Author name/avatar are looked up each time, so a new profile photo shows on old posts.
+const serializePost = (p, viewerId) => {
+    const author = users.get(p.userId);
+    return {
+        id: p.id,
+        userId: p.userId,
+        username: author ? author.username : 'deleted user',
+        avatar: author ? author.avatar || null : null,
+        image: p.image,
+        caption: p.caption,
+        likeCount: p.likes.length,
+        liked: p.likes.includes(viewerId),
+        comments: p.comments.map(c => {
+            const cu = users.get(c.userId);
+            return {
+                id: c.id,
+                userId: c.userId,
+                username: cu ? cu.username : 'deleted user',
+                avatar: cu ? cu.avatar || null : null,
+                text: c.text,
+                timestamp: c.timestamp
+            };
+        }),
+        timestamp: p.timestamp
+    };
+};
 
 // ============================================================
 // AUTH ROUTES
@@ -170,6 +207,87 @@ app.post('/api/users/avatar', apiLimiter, authMiddleware, upload.single('avatar'
     res.json(publicUser(user));
 });
 
+// GET /api/users/:id  — another user's public profile
+app.get('/api/users/:id', apiLimiter, authMiddleware, (req, res) => {
+    const u = users.get(req.params.id);
+    if (!u) return res.status(404).json({ error: 'User not found' });
+    const postCount = posts.filter(p => p.userId === u.id).length;
+    res.json({ ...otherUser(u), postCount });
+});
+
+// GET /api/users/:id/posts  — all posts by one user, newest first
+app.get('/api/users/:id/posts', apiLimiter, authMiddleware, (req, res) => {
+    const list = posts
+        .filter(p => p.userId === req.params.id)
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .map(p => serializePost(p, req.user.id));
+    res.json(list);
+});
+
+// ============================================================
+// POST ROUTES (feed, likes, comments)
+// ============================================================
+
+// GET /api/posts  — the feed: everyone's posts, newest first
+app.get('/api/posts', apiLimiter, authMiddleware, (req, res) => {
+    const list = [...posts]
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .map(p => serializePost(p, req.user.id));
+    res.json(list);
+});
+
+// POST /api/posts  — create a post (image + optional caption)
+app.post('/api/posts', apiLimiter, authMiddleware, upload.single('image'), (req, res) => {
+    if (!users.get(req.user.id)) return res.status(404).json({ error: 'User not found' });
+    if (!req.file) return res.status(400).json({ error: 'An image is required' });
+    const caption = typeof req.body.caption === 'string' ? req.body.caption.slice(0, 500) : '';
+    const post = {
+        id: nextId(),
+        userId: req.user.id,
+        image: `/uploads/${req.file.filename}`,
+        caption,
+        likes: [],
+        comments: [],
+        timestamp: Date.now()
+    };
+    posts.push(post);
+    res.status(201).json(serializePost(post, req.user.id));
+});
+
+// DELETE /api/posts/:id  — delete your own post
+app.delete('/api/posts/:id', apiLimiter, authMiddleware, (req, res) => {
+    const idx = posts.findIndex(p => p.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: 'Post not found' });
+    if (posts[idx].userId !== req.user.id) return res.status(403).json({ error: 'Not your post' });
+    posts.splice(idx, 1);
+    res.json({ ok: true });
+});
+
+// POST /api/posts/:id/like  — like / unlike (toggle)
+app.post('/api/posts/:id/like', apiLimiter, authMiddleware, (req, res) => {
+    const post = posts.find(p => p.id === req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+    const i = post.likes.indexOf(req.user.id);
+    if (i === -1) post.likes.push(req.user.id);
+    else post.likes.splice(i, 1);
+    res.json(serializePost(post, req.user.id));
+});
+
+// POST /api/posts/:id/comments  — add a comment
+app.post('/api/posts/:id/comments', apiLimiter, authMiddleware, (req, res) => {
+    const post = posts.find(p => p.id === req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found' });
+    const text = typeof req.body.text === 'string' ? req.body.text.trim().slice(0, 500) : '';
+    if (!text) return res.status(400).json({ error: 'Comment cannot be empty' });
+    post.comments.push({
+        id: nextId(),
+        userId: req.user.id,
+        text,
+        timestamp: Date.now()
+    });
+    res.status(201).json(serializePost(post, req.user.id));
+});
+
 // ============================================================
 // CHAT ROUTES
 // ============================================================
@@ -186,6 +304,7 @@ app.get('/api/chat/:userId', apiLimiter, authMiddleware, (req, res) => {
         .sort((a, b) => a.timestamp - b.timestamp);
     res.json(conversation);
 });
+
 // POST /api/chat/upload  — upload an image to send in chat
 app.post('/api/chat/upload', apiLimiter, authMiddleware, upload.single('image'), (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -196,7 +315,7 @@ app.post('/api/chat/upload', apiLimiter, authMiddleware, upload.single('image'),
 // HEALTH CHECK
 // ============================================================
 app.get('/api/health', (req, res) => {
-    res.json({ message: 'API is running!', users: users.size });
+    res.json({ message: 'API is running!', users: users.size, posts: posts.length });
 });
 
 // ============================================================
@@ -210,7 +329,7 @@ io.on('connection', (socket) => {
         socket.userId = userId;
     });
 
-        socket.on('send_message', (data) => {
+    socket.on('send_message', (data) => {
         const { senderId, receiverId, content, image } = data;
         const safeImage = typeof image === 'string' && image.startsWith('/uploads/') ? image : null;
         if (!senderId || !receiverId || (!content && !safeImage)) return;
