@@ -3,10 +3,23 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import './Chat.css';
 import { useAuth } from '../context/AuthContext';
+import { API_URL } from '../config';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faPaperPlane, faArrowLeft } from '@fortawesome/free-solid-svg-icons';
 
-const DEFAULT_AVATAR = 'https://via.placeholder.com/40';
+// Built-in gray circle, so no external image is needed
+const DEFAULT_AVATAR =
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="20" fill="#bbb"/></svg>'
+    );
+
+// Uploaded avatars come back as "/uploads/xyz.png", so point them at the backend
+const avatarSrc = (avatar) => {
+    if (!avatar) return DEFAULT_AVATAR;
+    if (avatar.startsWith('http') || avatar.startsWith('data:')) return avatar;
+    return `${API_URL}${avatar}`;
+};
 
 const Chat = () => {
     const { userId: paramUserId } = useParams();
@@ -33,7 +46,7 @@ const Chat = () => {
     useEffect(() => {
         if (!user || !token) return;
 
-        const newSocket = io({ path: '/socket.io', transports: ['websocket', 'polling'] });
+        const newSocket = io(API_URL, { transports: ['websocket', 'polling'] });
         socketRef.current = newSocket;
 
         newSocket.on('connect', () => {
@@ -61,7 +74,7 @@ const Chat = () => {
     // --- Load user list ---
     useEffect(() => {
         if (!token) return;
-        fetch('/api/users', { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_URL}/api/users`, { headers: { Authorization: `Bearer ${token}` } })
             .then(r => r.json())
             .then(data => {
                 if (Array.isArray(data)) {
@@ -79,7 +92,7 @@ const Chat = () => {
     useEffect(() => {
         if (!selectedUser || !token) return;
         setLoadingMessages(true);
-        fetch(`/api/chat/${selectedUser.id}`, { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_URL}/api/chat/${selectedUser.id}`, { headers: { Authorization: `Bearer ${token}` } })
             .then(r => r.json())
             .then(data => {
                 if (Array.isArray(data)) setMessages(data);
@@ -136,7 +149,7 @@ const Chat = () => {
                                 onClick={() => openConversation(u)}
                             >
                                 <img
-                                    src={u.avatar || DEFAULT_AVATAR}
+                                    src={avatarSrc(u.avatar)}
                                     alt={u.username}
                                     className="chat-user-avatar"
                                     onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -158,7 +171,7 @@ const Chat = () => {
                                 <FontAwesomeIcon icon={faArrowLeft} />
                             </button>
                             <img
-                                src={selectedUser.avatar || DEFAULT_AVATAR}
+                                src={avatarSrc(selectedUser.avatar)}
                                 alt={selectedUser.username}
                                 className="chat-header-avatar"
                                 onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -215,4 +228,3 @@ const Chat = () => {
 };
 
 export default Chat;
-
