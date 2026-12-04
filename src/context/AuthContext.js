@@ -22,6 +22,29 @@ export const AuthProvider = ({ children }) => {
             }
         }
         setLoading(false);
+
+        // Check in the background that the backend still knows this user.
+        // If the backend restarted and lost the account, sign out.
+        if (savedToken) {
+            fetch(`${API_URL}/api/auth/me`, {
+                headers: { Authorization: `Bearer ${savedToken}` }
+            })
+                .then(async (res) => {
+                    if (res.status === 404 || res.status === 401) {
+                        setToken(null);
+                        setUser(null);
+                        localStorage.removeItem('ronygram_token');
+                        localStorage.removeItem('ronygram_user');
+                    } else if (res.ok) {
+                        const fresh = await parseResponse(res);
+                        if (fresh && fresh.id) {
+                            setUser(fresh);
+                            localStorage.setItem('ronygram_user', JSON.stringify(fresh));
+                        }
+                    }
+                })
+                .catch(() => { /* server unreachable or waking up: keep the session */ });
+        }
     }, []);
 
     const login = async (username, password) => {
