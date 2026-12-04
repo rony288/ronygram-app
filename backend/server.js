@@ -186,6 +186,11 @@ app.get('/api/chat/:userId', apiLimiter, authMiddleware, (req, res) => {
         .sort((a, b) => a.timestamp - b.timestamp);
     res.json(conversation);
 });
+// POST /api/chat/upload  — upload an image to send in chat
+app.post('/api/chat/upload', apiLimiter, authMiddleware, upload.single('image'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    res.json({ image: `/uploads/${req.file.filename}` });
+});
 
 // ============================================================
 // HEALTH CHECK
@@ -205,14 +210,16 @@ io.on('connection', (socket) => {
         socket.userId = userId;
     });
 
-    socket.on('send_message', (data) => {
-        const { senderId, receiverId, content } = data;
-        if (!senderId || !receiverId || !content) return;
+        socket.on('send_message', (data) => {
+        const { senderId, receiverId, content, image } = data;
+        const safeImage = typeof image === 'string' && image.startsWith('/uploads/') ? image : null;
+        if (!senderId || !receiverId || (!content && !safeImage)) return;
         const message = {
             id: nextId(),
             senderId,
             receiverId,
-            content,
+            content: content || '',
+            image: safeImage,
             timestamp: Date.now()
         };
         messages.push(message);
