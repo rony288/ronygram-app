@@ -21,6 +21,29 @@ const fileSrc = (path) => {
     return `${API_URL}${path}`;
 };
 
+// Size limit for pictures sent in chat
+const chatImageStyle = {
+    display: 'block',
+    maxWidth: '240px',
+    maxHeight: '280px',
+    width: 'auto',
+    height: 'auto',
+    objectFit: 'cover',
+    borderRadius: '12px',
+    marginBottom: '4px',
+    cursor: 'pointer'
+};
+
+// Style for the "send picture" button
+const attachBtnStyle = {
+    background: 'none',
+    border: 'none',
+    fontSize: '20px',
+    padding: '0 10px',
+    cursor: 'pointer',
+    color: '#888'
+};
+
 const Chat = () => {
     const { userId: paramUserId } = useParams();
     const navigate = useNavigate();
@@ -239,7 +262,7 @@ const Chat = () => {
                                                     <img
                                                         src={fileSrc(msg.image)}
                                                         alt="Sent"
-                                                        className="chat-image"
+                                                        style={chatImageStyle}
                                                     />
                                                 </a>
                                             )}
@@ -263,7 +286,7 @@ const Chat = () => {
                             />
                             <button
                                 type="button"
-                                className="chat-attach-btn"
+                                style={{ ...attachBtnStyle, opacity: uploading ? 0.5 : 1 }}
                                 onClick={() => fileInputRef.current && fileInputRef.current.click()}
                                 disabled={uploading}
                                 title="Send a picture"
