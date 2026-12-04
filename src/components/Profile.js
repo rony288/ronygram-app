@@ -4,8 +4,21 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTh, faBookmark, faUserTag, faCog, faPlus, faComment, faHeart, faTimes } from '@fortawesome/free-solid-svg-icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { API_URL, parseResponse } from '../config';
 
-const DEFAULT_AVATAR = 'https://via.placeholder.com/150';
+// Built-in gray circle, so no external image is needed
+const DEFAULT_AVATAR =
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"><circle cx="75" cy="75" r="75" fill="#bbb"/></svg>'
+    );
+
+// Uploaded avatars come back as "/uploads/xyz.png", so point them at the backend
+const avatarUrl = (avatar) => {
+    if (!avatar) return DEFAULT_AVATAR;
+    if (avatar.startsWith('http') || avatar.startsWith('data:')) return avatar;
+    return `${API_URL}${avatar}`;
+};
 
 const Profile = () => {
     const navigate = useNavigate();
@@ -15,6 +28,8 @@ const Profile = () => {
         const saved = localStorage.getItem('ronygram_profile_posts');
         return saved ? JSON.parse(saved) : [];
     });
+
+    const [avatarUploading, setAvatarUploading] = useState(false);
 
     // Edit-profile modal state
     const [editOpen, setEditOpen] = useState(false);
@@ -42,7 +57,7 @@ const Profile = () => {
         setEditLoading(true);
         setEditError('');
         try {
-            const res = await fetch('/api/users/profile', {
+            const res = await fetch(`${API_URL}/api/users/profile`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -50,8 +65,8 @@ const Profile = () => {
                 },
                 body: JSON.stringify({ username: editUsername, bio: editBio, email: editEmail })
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Update failed');
+            const data = await parseResponse(res);
+            if (!res.ok) throw new Error(data.error || `Update failed (${res.status})`);
             updateUser(data);
             setEditOpen(false);
         } catch (err) {
@@ -63,21 +78,33 @@ const Profile = () => {
 
     // Avatar upload
     const handleAvatarUpload = async (e) => {
-        const file = e.target.files[0];
+        const file = e.target.files && e.target.files[0];
+        e.target.value = ''; // lets you pick the same file again later
         if (!file) return;
-        const formData = new FormData();
-        formData.append('avatar', file);
+        if (!file.type.startsWith('image/')) {
+            alert('Please choose an image file.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            alert('Image must be under 5 MB.');
+            return;
+        }
+        setAvatarUploading(true);
         try {
-            const res = await fetch('/api/users/avatar', {
+            const formData = new FormData();
+            formData.append('avatar', file);
+            const res = await fetch(`${API_URL}/api/users/avatar`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` },
                 body: formData
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Upload failed');
+            const data = await parseResponse(res);
+            if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
             updateUser(data);
         } catch (err) {
             alert(err.message);
+        } finally {
+            setAvatarUploading(false);
         }
     };
 
@@ -101,8 +128,6 @@ const Profile = () => {
         reader.readAsDataURL(file);
     };
 
-    const avatarSrc = user?.avatar || DEFAULT_AVATAR;
-
     return (
         <div className="profile-container">
             {/* Header */}
@@ -110,7 +135,7 @@ const Profile = () => {
                 <div className="profile-image-section">
                     <div className="avatar-wrapper">
                         <img
-                            src={avatarSrc}
+                            src={avatarUrl(user?.avatar)}
                             alt="Profile"
                             className="profile-main-img"
                             onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -127,6 +152,21 @@ const Profile = () => {
                             style={{ display: 'none' }}
                         />
                     </div>
+                    {/* Visible text button, in case the camera icon is hard to see */}
+                    <label
+                        htmlFor="avatar-upload"
+                        style={{
+                            display: 'block',
+                            textAlign: 'center',
+                            marginTop: '8px',
+                            fontSize: '14px',
+                            fontWeight: 600,
+                            color: '#0095f6',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {avatarUploading ? 'Uploading…' : 'Change photo'}
+                    </label>
                 </div>
 
                 <div className="profile-info-section">
@@ -254,4 +294,3 @@ const Profile = () => {
 };
 
 export default Profile;
-
