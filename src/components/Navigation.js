@@ -4,8 +4,21 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faHouse, faMagnifyingGlass, faUser, faGear, faComment, faRightFromBracket } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../context/AuthContext';
+import { API_URL } from '../config';
 
-const DEFAULT_AVATAR = 'https://via.placeholder.com/45';
+// Built-in gray circle, so no external image is needed
+const DEFAULT_AVATAR =
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="45" height="45"><circle cx="22.5" cy="22.5" r="22.5" fill="#bbb"/></svg>'
+    );
+
+// Uploaded avatars come back as "/uploads/xyz.png", so point them at the backend
+const avatarUrl = (avatar) => {
+    if (!avatar) return DEFAULT_AVATAR;
+    if (avatar.startsWith('http') || avatar.startsWith('data:')) return avatar;
+    return `${API_URL}${avatar}`;
+};
 
 const Navigation = () => {
     const { user, logout } = useAuth();
@@ -21,8 +34,6 @@ const Navigation = () => {
         navigate('/');
     };
 
-    const avatarSrc = user?.avatar || DEFAULT_AVATAR;
-
     return (
         <nav className="navbar-spider">
             <div className="navbar-brand-spider">
@@ -32,7 +43,7 @@ const Navigation = () => {
                 <span>{user?.username}</span>
                 <img
                     className="img-nav"
-                    src={avatarSrc}
+                    src={avatarUrl(user?.avatar)}
                     alt="User"
                     onClick={toggleDropdown}
                     onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -64,4 +75,3 @@ const Navigation = () => {
 };
 
 export default Navigation;
-
