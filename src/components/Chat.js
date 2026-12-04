@@ -5,7 +5,7 @@ import './Chat.css';
 import { useAuth } from '../context/AuthContext';
 import { API_URL } from '../config';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPaperPlane, faArrowLeft } from '@fortawesome/free-solid-svg-icons';
+import { faPaperPlane, faArrowLeft, faImage } from '@fortawesome/free-solid-svg-icons';
 
 // Built-in gray circle, so no external image is needed
 const DEFAULT_AVATAR =
@@ -14,11 +14,11 @@ const DEFAULT_AVATAR =
         '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="20" fill="#bbb"/></svg>'
     );
 
-// Uploaded avatars come back as "/uploads/xyz.png", so point them at the backend
-const avatarSrc = (avatar) => {
-    if (!avatar) return DEFAULT_AVATAR;
-    if (avatar.startsWith('http') || avatar.startsWith('data:')) return avatar;
-    return `${API_URL}${avatar}`;
+// Uploaded files come back as "/uploads/xyz.png", so point them at the backend
+const fileSrc = (path) => {
+    if (!path) return DEFAULT_AVATAR;
+    if (path.startsWith('http') || path.startsWith('data:')) return path;
+    return `${API_URL}${path}`;
 };
 
 const Chat = () => {
@@ -31,7 +31,9 @@ const Chat = () => {
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
     const [loadingMessages, setLoadingMessages] = useState(false);
+    const [uploading, setUploading] = useState(false);
     const messagesEndRef = useRef(null);
+    const fileInputRef = useRef(null);
 
     // Keep a ref to selectedUser so socket callbacks read the latest value
     const selectedUserRef = useRef(selectedUser);
@@ -123,6 +125,45 @@ const Chat = () => {
         setInput('');
     };
 
+    // Upload a picture, then send it as a chat message
+    const handleImageSelect = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = ''; // lets you pick the same file again later
+        if (!file || !selectedUser || !socketRef.current) return;
+        if (!file.type.startsWith('image/')) {
+            alert('Please choose an image file.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            alert('Image must be under 5 MB.');
+            return;
+        }
+        setUploading(true);
+        try {
+            const formData = new FormData();
+            formData.append('image', file);
+            const res = await fetch(`${API_URL}/api/chat/upload`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData
+            });
+            const text = await res.text();
+            let data = {};
+            try { data = JSON.parse(text); } catch { /* empty or non-JSON body */ }
+            if (!res.ok || !data.image) throw new Error(data.error || `Upload failed (${res.status})`);
+            socketRef.current.emit('send_message', {
+                senderId: user.id,
+                receiverId: selectedUser.id,
+                content: '',
+                image: data.image
+            });
+        } catch (err) {
+            alert(err.message || 'Could not send the image.');
+        } finally {
+            setUploading(false);
+        }
+    };
+
     const formatTime = (ts) => {
         const d = new Date(ts);
         return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -149,7 +190,7 @@ const Chat = () => {
                                 onClick={() => openConversation(u)}
                             >
                                 <img
-                                    src={avatarSrc(u.avatar)}
+                                    src={fileSrc(u.avatar)}
                                     alt={u.username}
                                     className="chat-user-avatar"
                                     onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -171,7 +212,7 @@ const Chat = () => {
                                 <FontAwesomeIcon icon={faArrowLeft} />
                             </button>
                             <img
-                                src={avatarSrc(selectedUser.avatar)}
+                                src={fileSrc(selectedUser.avatar)}
                                 alt={selectedUser.username}
                                 className="chat-header-avatar"
                                 onError={(e) => { e.target.src = DEFAULT_AVATAR; }}
@@ -193,7 +234,16 @@ const Chat = () => {
                                 return (
                                     <div key={msg.id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
                                         <div className={`chat-bubble ${isMine ? 'bubble-mine' : 'bubble-theirs'}`}>
-                                            <p>{msg.content}</p>
+                                            {msg.image && (
+                                                <a href={fileSrc(msg.image)} target="_blank" rel="noreferrer">
+                                                    <img
+                                                        src={fileSrc(msg.image)}
+                                                        alt="Sent"
+                                                        className="chat-image"
+                                                    />
+                                                </a>
+                                            )}
+                                            {msg.content && <p>{msg.content}</p>}
                                             <span className="chat-time">{formatTime(msg.timestamp)}</span>
                                         </div>
                                     </div>
@@ -205,8 +255,24 @@ const Chat = () => {
                         {/* Input */}
                         <form className="chat-input-bar" onSubmit={sendMessage}>
                             <input
+                                type="file"
+                                accept="image/*"
+                                ref={fileInputRef}
+                                onChange={handleImageSelect}
+                                style={{ display: 'none' }}
+                            />
+                            <button
+                                type="button"
+                                className="chat-attach-btn"
+                                onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                                disabled={uploading}
+                                title="Send a picture"
+                            >
+                                <FontAwesomeIcon icon={faImage} />
+                            </button>
+                            <input
                                 type="text"
-                                placeholder={`Message ${selectedUser.username}…`}
+                                placeholder={uploading ? 'Sending picture…' : `Message ${selectedUser.username}…`}
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
                                 autoFocus
